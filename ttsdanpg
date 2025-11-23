@@ -1,0 +1,553 @@
+import React, { useState, useEffect } from 'react';
+import { BookOpen, Brain, Users, CheckCircle, XCircle, Trophy, LogOut, GraduationCap, Grid3X3, ListChecks, UserPlus, ChevronRight } from 'lucide-react';
+
+// --- DATA & KONSTANTA ---
+
+const MATERI_SOSIOLOGI = [
+  {
+    judul: "Pengantar Sosiologi",
+    isi: "Sosiologi adalah ilmu yang mempelajari perilaku sosial antara individu dengan individu, individu dengan kelompok, dan kelompok dengan kelompok. Istilah ini pertama kali dicetuskan oleh Auguste Comte."
+  },
+  {
+    judul: "Interaksi Sosial",
+    isi: "Hubungan timbal balik antara dua orang atau lebih yang saling mempengaruhi. Syarat terjadinya interaksi sosial adalah adanya kontak sosial dan komunikasi."
+  },
+  {
+    judul: "Nilai dan Norma",
+    isi: "Nilai adalah sesuatu yang dianggap baik atau buruk oleh masyarakat. Norma adalah aturan yang berlaku di masyarakat yang disertai dengan sanksi."
+  }
+];
+
+const SOAL_PG = [
+  {
+    id: 1,
+    pertanyaan: "Siapakah yang dikenal sebagai Bapak Sosiologi?",
+    opsi: ["Karl Marx", "Auguste Comte", "Max Weber", "Emile Durkheim"],
+    jawaban: 1
+  },
+  {
+    id: 2,
+    pertanyaan: "Syarat utama terjadinya interaksi sosial adalah...",
+    opsi: ["Status dan Peran", "Kontak Sosial dan Komunikasi", "Nilai dan Norma", "Asimilasi dan Akulturasi"],
+    jawaban: 1
+  },
+  {
+    id: 3,
+    pertanyaan: "Aturan yang memiliki sanksi tegas dalam masyarakat disebut...",
+    opsi: ["Cara (Usage)", "Kebiasaan (Folkways)", "Tata Kelakuan (Mores)", "Hukum (Laws)"],
+    jawaban: 3
+  },
+  {
+    id: 4,
+    pertanyaan: "Proses sosial yang mengarah pada perpecahan disebut...",
+    opsi: ["Asosiatif", "Disosiatif", "Akulturasi", "Asimilasi"],
+    jawaban: 1
+  },
+  {
+    id: 5,
+    pertanyaan: "Kumpulan individu yang memiliki kesadaran bersama akan keanggotaannya disebut...",
+    opsi: ["Kerumunan", "Massa", "Kelompok Sosial", "Publik"],
+    jawaban: 2
+  }
+];
+
+// --- KONFIGURASI TTS ---
+
+// Peta Grid Sederhana:
+// . . K . .
+// . . E . .
+// . N I L A I
+// . . A . .
+// . . S . .
+
+const TTS_SIMPLE = {
+  rows: 6,
+  cols: 7,
+  // cell data: { l: huruf jawaban, n: nomor soal (opsional) }
+  cells: [
+    // R0
+    [null, null, null, {l:'K', n:1}, null, null, null],
+    // R1
+    [null, null, null, {l:'E'}, null, null, null],
+    // R2
+    [null, {l:'N', n:2}, {l:'I'}, {l:'L'}, {l:'A'}, {l:'I'}, null],
+    // R3
+    [null, null, null, {l:'A'}, null, null, null],
+    // R4
+    [null, null, null, {l:'S'}, null, null, null],
+    // R5
+    [null, null, null, null, null, null, null],
+  ],
+  clues: [
+    { dir: "Menurun", num: 1, text: "Stratifikasi sosial sering membagi masyarakat ke dalam... (Atas/Bawah)" },
+    { dir: "Mendatar", num: 2, text: "Sesuatu yang dianggap baik dan berharga oleh masyarakat" }
+  ]
+};
+
+
+// --- COMPONENTS ---
+
+export default function SosiologiEdu() {
+  const [view, setView] = useState('landing'); // landing, dashboard, materi, kuis-menu, kuis-pg, kuis-tts, leaderboard
+  const [users, setUsers] = useState([]);
+  const [currentUser, setCurrentUser] = useState(null);
+  
+  // Login State
+  const [loginName, setLoginName] = useState('');
+  const [loginAbsen, setLoginAbsen] = useState('');
+  const [errorMsg, setErrorMsg] = useState('');
+
+  // Quiz State
+  const [pgAnswers, setPgAnswers] = useState({});
+  const [pgScore, setPgScore] = useState(null);
+  const [ttsInputs, setTtsInputs] = useState({});
+  const [ttsScore, setTtsScore] = useState(null);
+  const [ttsSubmitted, setTtsSubmitted] = useState(false);
+
+  // --- HANDLERS ---
+
+  const handleLogin = (e) => {
+    e.preventDefault();
+    setErrorMsg('');
+
+    if (users.length >= 4) {
+      setErrorMsg('Maaf, kuota peserta penuh (Maksimal 4).');
+      return;
+    }
+    
+    // Simple validation
+    if (!loginName || !loginAbsen) {
+        setErrorMsg("Nama dan Nomor Presensi wajib diisi.");
+        return;
+    }
+
+    const newUser = {
+      id: Date.now(),
+      name: loginName,
+      absen: loginAbsen,
+      scores: { pg: 0, tts: 0 }
+    };
+
+    setUsers([...users, newUser]);
+    setCurrentUser(newUser);
+    setLoginName('');
+    setLoginAbsen('');
+    setView('dashboard');
+  };
+
+  const logout = () => {
+    setCurrentUser(null);
+    setView('landing');
+    // Reset quiz states for next session
+    setPgAnswers({});
+    setPgScore(null);
+    setTtsInputs({});
+    setTtsScore(null);
+    setTtsSubmitted(false);
+  };
+
+  const handlePgSubmit = () => {
+    let score = 0;
+    SOAL_PG.forEach(soal => {
+      if (pgAnswers[soal.id] === soal.jawaban) {
+        score += 20; // 5 soal x 20 = 100
+      }
+    });
+    setPgScore(score);
+    
+    // Update user score
+    const updatedUsers = users.map(u => 
+      u.id === currentUser.id ? { ...u, scores: { ...u.scores, pg: score } } : u
+    );
+    setUsers(updatedUsers);
+    // Update current user ref locally
+    setCurrentUser({ ...currentUser, scores: { ...currentUser.scores, pg: score } });
+  };
+
+  const handleTtsSubmit = () => {
+    let correctCount = 0;
+    let totalChar = 0;
+
+    TTS_SIMPLE.cells.forEach((row, rIdx) => {
+      row.forEach((cell, cIdx) => {
+        if (cell) {
+          totalChar++;
+          const key = `${rIdx}-${cIdx}`;
+          if (ttsInputs[key]?.toUpperCase() === cell.l) {
+            correctCount++;
+          }
+        }
+      });
+    });
+
+    const score = Math.round((correctCount / totalChar) * 100);
+    setTtsScore(score);
+    setTtsSubmitted(true);
+
+    const updatedUsers = users.map(u => 
+      u.id === currentUser.id ? { ...u, scores: { ...u.scores, tts: score } } : u
+    );
+    setUsers(updatedUsers);
+    setCurrentUser({ ...currentUser, scores: { ...currentUser.scores, tts: score } });
+  };
+
+  // --- RENDER HELPERS ---
+
+  const renderLanding = () => (
+    <div className="flex flex-col items-center justify-center min-h-screen bg-gradient-to-br from-blue-50 to-indigo-100 p-6">
+      <div className="bg-white p-8 rounded-2xl shadow-xl w-full max-w-md border-t-4 border-indigo-600">
+        <div className="flex justify-center mb-6">
+          <GraduationCap size={64} className="text-indigo-600" />
+        </div>
+        <h1 className="text-3xl font-bold text-center text-gray-800 mb-2">Sosiologi Edu</h1>
+        <p className="text-center text-gray-500 mb-8">Portal Pembelajaran & Kuis Interaktif</p>
+
+        <div className="mb-6 bg-indigo-50 p-4 rounded-lg">
+          <h3 className="text-sm font-semibold text-indigo-800 mb-2 flex items-center">
+            <Users size={16} className="mr-2" /> Status Peserta:
+          </h3>
+          <div className="flex gap-2">
+            {[...Array(4)].map((_, i) => (
+              <div key={i} className={`h-2 flex-1 rounded-full ${i < users.length ? 'bg-indigo-600' : 'bg-gray-200'}`}></div>
+            ))}
+          </div>
+          <p className="text-xs text-indigo-600 mt-1 text-right">{users.length} / 4 Peserta Terdaftar</p>
+        </div>
+
+        <form onSubmit={handleLogin} className="space-y-4">
+          <div>
+            <label className="block text-sm font-medium text-gray-700">Nama Lengkap</label>
+            <input 
+              type="text" 
+              required
+              className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500"
+              placeholder="Masukkan nama..."
+              value={loginName}
+              onChange={(e) => setLoginName(e.target.value)}
+            />
+          </div>
+          <div>
+            <label className="block text-sm font-medium text-gray-700">Nomor Presensi (Password)</label>
+            <input 
+              type="number" 
+              required
+              className="mt-1 block w-full px-3 py-2 border border-gray-300 rounded-md shadow-sm focus:outline-none focus:ring-indigo-500 focus:border-indigo-500"
+              placeholder="Contoh: 12"
+              value={loginAbsen}
+              onChange={(e) => setLoginAbsen(e.target.value)}
+            />
+          </div>
+
+          {errorMsg && (
+            <div className="p-3 bg-red-100 text-red-700 text-sm rounded-md flex items-center">
+              <XCircle size={16} className="mr-2" /> {errorMsg}
+            </div>
+          )}
+
+          <button 
+            type="submit" 
+            className="w-full flex justify-center py-2 px-4 border border-transparent rounded-md shadow-sm text-sm font-medium text-white bg-indigo-600 hover:bg-indigo-700 focus:outline-none focus:ring-2 focus:ring-offset-2 focus:ring-indigo-500 transition-colors"
+          >
+            Masuk Kelas
+          </button>
+        </form>
+      </div>
+    </div>
+  );
+
+  const renderDashboard = () => (
+    <div className="max-w-4xl mx-auto p-6">
+      <header className="flex justify-between items-center mb-8 bg-white p-4 rounded-xl shadow-sm">
+        <div>
+          <h2 className="text-2xl font-bold text-gray-800">Halo, {currentUser.name}</h2>
+          <p className="text-gray-500 text-sm">Presensi: {currentUser.absen}</p>
+        </div>
+        <button onClick={logout} className="text-red-500 hover:bg-red-50 p-2 rounded-lg transition-colors" title="Keluar">
+          <LogOut size={24} />
+        </button>
+      </header>
+
+      <div className="grid md:grid-cols-2 gap-6">
+        {/* Menu Materi */}
+        <div 
+          onClick={() => setView('materi')}
+          className="bg-white p-6 rounded-xl shadow-md cursor-pointer hover:shadow-lg hover:scale-[1.02] transition-all group border-l-4 border-emerald-500"
+        >
+          <div className="flex items-center justify-between mb-4">
+            <div className="p-3 bg-emerald-100 rounded-lg text-emerald-600">
+              <BookOpen size={32} />
+            </div>
+            <ChevronRight className="text-gray-300 group-hover:text-emerald-500" />
+          </div>
+          <h3 className="text-xl font-bold text-gray-800">Materi Sosiologi</h3>
+          <p className="text-gray-500 mt-2 text-sm">Pelajari konsep dasar, interaksi, dan norma sosial.</p>
+        </div>
+
+        {/* Menu Kuis */}
+        <div 
+          onClick={() => setView('kuis-menu')}
+          className="bg-white p-6 rounded-xl shadow-md cursor-pointer hover:shadow-lg hover:scale-[1.02] transition-all group border-l-4 border-indigo-500"
+        >
+          <div className="flex items-center justify-between mb-4">
+            <div className="p-3 bg-indigo-100 rounded-lg text-indigo-600">
+              <Brain size={32} />
+            </div>
+            <ChevronRight className="text-gray-300 group-hover:text-indigo-500" />
+          </div>
+          <h3 className="text-xl font-bold text-gray-800">Kuis & Latihan</h3>
+          <p className="text-gray-500 mt-2 text-sm">Uji pemahamanmu dengan TTS dan Pilihan Ganda.</p>
+        </div>
+      </div>
+
+      <div className="mt-8 bg-white p-6 rounded-xl shadow-sm">
+        <h3 className="text-lg font-bold text-gray-800 mb-4 flex items-center">
+          <Trophy className="text-yellow-500 mr-2" /> Papan Skor Sesi Ini
+        </h3>
+        <div className="overflow-x-auto">
+          <table className="min-w-full divide-y divide-gray-200">
+            <thead className="bg-gray-50">
+              <tr>
+                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Nama</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Pilihan Ganda</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">TTS</th>
+                <th className="px-4 py-3 text-left text-xs font-medium text-gray-500 uppercase tracking-wider">Total</th>
+              </tr>
+            </thead>
+            <tbody className="bg-white divide-y divide-gray-200">
+              {users.map((u) => (
+                <tr key={u.id} className={u.id === currentUser.id ? "bg-indigo-50" : ""}>
+                  <td className="px-4 py-3 whitespace-nowrap text-sm font-medium text-gray-900">{u.name}</td>
+                  <td className="px-4 py-3 whitespace-nowrap text-sm text-gray-500">{u.scores.pg}</td>
+                  <td className="px-4 py-3 whitespace-nowrap text-sm text-gray-500">{u.scores.tts}</td>
+                  <td className="px-4 py-3 whitespace-nowrap text-sm font-bold text-indigo-600">{u.scores.pg + u.scores.tts}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  );
+
+  const renderMateri = () => (
+    <div className="max-w-4xl mx-auto p-6">
+      <button onClick={() => setView('dashboard')} className="mb-4 text-indigo-600 hover:underline flex items-center text-sm">
+        &larr; Kembali ke Dashboard
+      </button>
+      <h2 className="text-2xl font-bold mb-6 text-gray-800 border-b pb-2">Rangkuman Materi Sosiologi</h2>
+      <div className="space-y-6">
+        {MATERI_SOSIOLOGI.map((item, idx) => (
+          <div key={idx} className="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
+            <h3 className="text-lg font-bold text-indigo-700 mb-2">{idx + 1}. {item.judul}</h3>
+            <p className="text-gray-700 leading-relaxed">{item.isi}</p>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+
+  const renderKuisMenu = () => (
+    <div className="max-w-4xl mx-auto p-6 min-h-screen flex flex-col justify-center">
+      <button onClick={() => setView('dashboard')} className="mb-8 text-indigo-600 hover:underline flex items-center text-sm self-start">
+        &larr; Kembali ke Dashboard
+      </button>
+      <h2 className="text-3xl font-bold text-center text-gray-800 mb-10">Pilih Jenis Kuis</h2>
+      
+      <div className="grid md:grid-cols-2 gap-8 max-w-2xl mx-auto w-full">
+        <button 
+          onClick={() => setView('kuis-tts')}
+          className="bg-gradient-to-br from-purple-500 to-indigo-600 text-white p-8 rounded-2xl shadow-lg hover:shadow-2xl transform hover:-translate-y-1 transition-all flex flex-col items-center"
+        >
+          <Grid3X3 size={64} className="mb-4 text-purple-200" />
+          <h3 className="text-2xl font-bold">Teka-Teki Silang</h3>
+          <p className="text-purple-100 mt-2 text-center">Isi kotak kosong dengan istilah sosiologi.</p>
+        </button>
+
+        <button 
+          onClick={() => setView('kuis-pg')}
+          className="bg-gradient-to-br from-blue-500 to-cyan-600 text-white p-8 rounded-2xl shadow-lg hover:shadow-2xl transform hover:-translate-y-1 transition-all flex flex-col items-center"
+        >
+          <ListChecks size={64} className="mb-4 text-blue-200" />
+          <h3 className="text-2xl font-bold">Pilihan Ganda</h3>
+          <p className="text-blue-100 mt-2 text-center">Jawab pertanyaan cepat dan tepat.</p>
+        </button>
+      </div>
+    </div>
+  );
+
+  const renderKuisPG = () => {
+    if (pgScore !== null) {
+      return (
+        <div className="max-w-2xl mx-auto p-8 mt-10 bg-white rounded-2xl shadow-lg text-center">
+          <Trophy size={64} className="mx-auto text-yellow-400 mb-4" />
+          <h2 className="text-3xl font-bold text-gray-800 mb-2">Hasil Kuis</h2>
+          <p className="text-gray-500 mb-6">Pilihan Ganda</p>
+          <div className="text-5xl font-extrabold text-indigo-600 mb-8">{pgScore} <span className="text-xl text-gray-400 font-normal">/ 100</span></div>
+          <button onClick={() => setView('dashboard')} className="px-6 py-3 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition-colors">
+            Kembali ke Dashboard
+          </button>
+        </div>
+      );
+    }
+
+    return (
+      <div className="max-w-3xl mx-auto p-6">
+        <div className="flex justify-between items-center mb-6">
+          <button onClick={() => setView('kuis-menu')} className="text-gray-500 hover:text-gray-700">&larr; Batal</button>
+          <span className="font-bold text-indigo-600">Pilihan Ganda</span>
+        </div>
+        
+        <div className="space-y-8">
+          {SOAL_PG.map((soal, index) => (
+            <div key={soal.id} className="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
+              <h3 className="text-lg font-medium text-gray-800 mb-4">
+                <span className="text-indigo-500 font-bold mr-2">{index + 1}.</span>
+                {soal.pertanyaan}
+              </h3>
+              <div className="space-y-3">
+                {soal.opsi.map((opsi, oIndex) => (
+                  <label key={oIndex} className={`flex items-center p-3 rounded-lg border cursor-pointer hover:bg-indigo-50 transition-colors ${pgAnswers[soal.id] === oIndex ? 'border-indigo-500 bg-indigo-50 ring-1 ring-indigo-500' : 'border-gray-200'}`}>
+                    <input 
+                      type="radio" 
+                      name={`soal-${soal.id}`} 
+                      className="h-4 w-4 text-indigo-600 focus:ring-indigo-500 border-gray-300"
+                      onChange={() => setPgAnswers({ ...pgAnswers, [soal.id]: oIndex })}
+                      checked={pgAnswers[soal.id] === oIndex}
+                    />
+                    <span className="ml-3 text-gray-700">{opsi}</span>
+                  </label>
+                ))}
+              </div>
+            </div>
+          ))}
+        </div>
+
+        <div className="mt-8 flex justify-end">
+          <button 
+            onClick={handlePgSubmit}
+            disabled={Object.keys(pgAnswers).length < SOAL_PG.length}
+            className="px-8 py-3 bg-indigo-600 text-white font-bold rounded-lg shadow-md hover:bg-indigo-700 disabled:bg-gray-300 disabled:cursor-not-allowed transition-colors"
+          >
+            Kirim Jawaban
+          </button>
+        </div>
+      </div>
+    );
+  };
+
+  const renderKuisTTS = () => {
+    return (
+      <div className="max-w-4xl mx-auto p-4 md:p-6">
+        <div className="flex justify-between items-center mb-6">
+          <button onClick={() => setView('kuis-menu')} className="text-gray-500 hover:text-gray-700">&larr; Kembali</button>
+          <h2 className="text-xl font-bold text-indigo-800">Teka-Teki Sosiologi</h2>
+        </div>
+
+        <div className="flex flex-col lg:flex-row gap-8">
+          {/* Grid Area */}
+          <div className="bg-gray-800 p-4 rounded-xl shadow-lg overflow-x-auto flex justify-center items-center">
+            <div 
+              className="grid gap-1" 
+              style={{ gridTemplateColumns: `repeat(${TTS_SIMPLE.cols}, minmax(40px, 1fr))` }}
+            >
+              {TTS_SIMPLE.cells.map((row, rIdx) => (
+                row.map((cell, cIdx) => {
+                  const key = `${rIdx}-${cIdx}`;
+                  const isCorrect = ttsSubmitted && cell && ttsInputs[key]?.toUpperCase() === cell.l;
+                  const isWrong = ttsSubmitted && cell && ttsInputs[key]?.toUpperCase() !== cell.l;
+
+                  if (!cell) {
+                    return <div key={cIdx} className="w-10 h-10 md:w-12 md:h-12 bg-gray-800"></div>;
+                  }
+
+                  return (
+                    <div key={cIdx} className="relative w-10 h-10 md:w-12 md:h-12">
+                      <input 
+                        type="text" 
+                        maxLength={1}
+                        value={ttsInputs[key] || ''}
+                        onChange={(e) => !ttsSubmitted && setTtsInputs({...ttsInputs, [key]: e.target.value})}
+                        className={`w-full h-full text-center font-bold uppercase text-lg md:text-xl rounded border-2 focus:outline-none focus:border-yellow-400
+                          ${isCorrect ? 'bg-green-100 border-green-500 text-green-800' : ''}
+                          ${isWrong ? 'bg-red-100 border-red-500 text-red-800' : ''}
+                          ${!ttsSubmitted ? 'bg-white border-gray-300' : ''}
+                        `}
+                        disabled={ttsSubmitted}
+                      />
+                      {cell.n && (
+                        <span className="absolute top-0.5 left-1 text-[8px] md:text-[10px] font-bold text-gray-500 pointer-events-none">
+                          {cell.n}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })
+              ))}
+            </div>
+          </div>
+
+          {/* Clues & Controls */}
+          <div className="flex-1 space-y-6">
+            <div className="bg-white p-6 rounded-xl shadow-sm border border-gray-100">
+              <h3 className="font-bold text-gray-800 border-b pb-2 mb-3">Petunjuk</h3>
+              <div className="space-y-4">
+                {TTS_SIMPLE.clues.map((clue, idx) => (
+                  <div key={idx}>
+                    <span className="font-bold text-indigo-600 text-sm block">{clue.num}. {clue.dir}</span>
+                    <p className="text-sm text-gray-600">{clue.text}</p>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {ttsSubmitted ? (
+              <div className="bg-indigo-50 p-6 rounded-xl text-center">
+                <p className="text-gray-600 mb-2">Nilai Kamu:</p>
+                <div className="text-4xl font-extrabold text-indigo-600 mb-4">{ttsScore}</div>
+                <button 
+                  onClick={() => setView('dashboard')}
+                  className="w-full py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700"
+                >
+                  Selesai
+                </button>
+              </div>
+            ) : (
+              <button 
+                onClick={handleTtsSubmit}
+                className="w-full py-3 bg-indigo-600 text-white font-bold rounded-xl shadow-md hover:bg-indigo-700 transition-all"
+              >
+                Cek Jawaban
+              </button>
+            )}
+          </div>
+        </div>
+      </div>
+    );
+  };
+
+  // --- MAIN RENDER SWITCH ---
+  
+  if (view === 'landing') return renderLanding();
+  
+  return (
+    <div className="min-h-screen bg-gray-50 font-sans text-gray-900">
+      {/* Navbar Simple */}
+      <nav className="bg-white shadow-sm sticky top-0 z-10">
+        <div className="max-w-6xl mx-auto px-4 py-3 flex justify-between items-center">
+          <div className="flex items-center gap-2 font-bold text-indigo-600 text-lg cursor-pointer" onClick={() => setView('dashboard')}>
+            <GraduationCap /> Sosiologi Edu
+          </div>
+          <div className="text-xs text-gray-400">
+            Sesi: {currentUser?.name}
+          </div>
+        </div>
+      </nav>
+
+      {view === 'dashboard' && renderDashboard()}
+      {view === 'materi' && renderMateri()}
+      {view === 'kuis-menu' && renderKuisMenu()}
+      {view === 'kuis-pg' && renderKuisPG()}
+      {view === 'kuis-tts' && renderKuisTTS()}
+    </div>
+  );
+}
